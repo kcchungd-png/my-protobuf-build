@@ -1,0 +1,56 @@
+name: Build protobuf x86 static lib
+
+on:
+  workflow_dispatch:
+    inputs:
+      triplet:
+        description: 'vcpkg triplet to build'
+        required: true
+        default: 'x86-windows-static'
+        type: choice
+        options:
+          - x86-windows-static
+          - x86-windows
+
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout vcpkg
+        uses: actions/checkout@v4
+        with:
+          repository: microsoft/vcpkg
+          path: vcpkg
+
+      - name: Bootstrap vcpkg
+        working-directory: vcpkg
+        run: .\bootstrap-vcpkg.bat
+        shell: cmd
+
+      - name: Install protobuf
+        working-directory: vcpkg
+        run: .\vcpkg.exe install protobuf:${{ inputs.triplet }} --clean-after-build
+        shell: cmd
+
+      - name: Show installed files
+        working-directory: vcpkg
+        run: |
+          Get-ChildItem -Recurse "installed\${{ inputs.triplet }}" | Select-Object FullName
+        shell: pwsh
+
+      - name: Package artifact
+        working-directory: vcpkg
+        run: |
+          mkdir out
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\lib" "out\lib" -ErrorAction SilentlyContinue
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\debug\lib" "out\debug_lib" -ErrorAction SilentlyContinue
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\include" "out\include" -ErrorAction SilentlyContinue
+        shell: pwsh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: protobuf-${{ inputs.triplet }}
+          path: vcpkg/out
+          retention-days: 14
