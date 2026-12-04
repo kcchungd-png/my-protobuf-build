@@ -1,0 +1,31 @@
+name: Package Protobuf 2.6.1 for VS2005
+
+on:
+  workflow_dispatch:
+
+jobs:
+    package:
+    runs-on: windows-latest
+    steps:
+      - name: Download Protobuf 2.6.1
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/protocolbuffers/protobuf/releases/download/v2.6.1/protobuf-2.6.1.zip" -OutFile "protobuf.zip"
+          Expand-Archive -Path "protobuf.zip" -DestinationPath "source"
+        shell: pwsh
+
+      - name: Prepare Package
+        run: |
+          mkdir out\include
+          mkdir out\vsprojects
+          # 複製標頭檔
+          Copy-Item -Recurse "source\protobuf-2.6.1\src\google" "out\include\google"
+          # 複製 VS2005 專案檔
+          Copy-Item -Recurse "source\protobuf-2.6.1\vsprojects\*" "out\vsprojects\"
+        shell: pwsh
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: protobuf-v2.6.1-vs2005-source
+          path: out
+          retention-days: 14
