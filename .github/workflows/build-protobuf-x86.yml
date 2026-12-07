@@ -43,9 +43,8 @@ jobs:
         working-directory: vcpkg
         run: |
           mkdir out
-          Copy-Item -Recurse "installed\${{ inputs.triplet }}\lib" "out\lib" -ErrorAction SilentlyContinue
-          Copy-Item -Recurse "installed\${{ inputs.triplet }}\debug\lib" "out\debug_lib" -ErrorAction SilentlyContinue
-          Copy-Item -Recurse "installed\${{ inputs.triplet }}\include" "out\include" -ErrorAction SilentlyContinue
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\bin" "out\bin" -ErrorAction SilentlyContinue
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\lib" "out\lib" -ErrorAction SilentlyContinueContinue
 
 
           Copy-Item -Recurse "installed\${{ inputs.triplet }}\debug\bin" "out\debug_bin" -ErrorAction SilentlyContinue
