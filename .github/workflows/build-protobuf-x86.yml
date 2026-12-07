@@ -16,13 +16,28 @@ on:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
+      - name: List installed VS components
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            & $vswhere -all -products * -format json | Out-String | Write-Output
+          } else {
+            Write-Output "vswhere.exe not found at expected path: $vswhere"
+          }
+          
       - name: Checkout vcpkg
         uses: actions/checkout@v4
         with:
           repository: microsoft/vcpkg
           path: vcpkg
+
+      - name: Checkout this repo (for overlay triplets)
+        uses: actions/checkout@v4
+        with:
+          path: self
 
       - name: Bootstrap vcpkg
         working-directory: vcpkg
@@ -31,7 +46,7 @@ jobs:
 
       - name: Install grpc
         working-directory: vcpkg
-        run: .\vcpkg.exe install grpc:${{ inputs.triplet }} --clean-after-build
+        run: .\vcpkg.exe install grpc:${{ inputs.triplet }} --overlay-triplets=..\self\triplets --clean-after-build
         shell: cmd
 
       - name: Show installed files
@@ -39,6 +54,42 @@ jobs:
         run: |
           Get-ChildItem -Recurse "installed\${{ inputs.triplet }}" | Select-Object FullName
         shell: pwsh
+
+
+      - name: Verify built libs target the v142 (VS2019) toolset
+        working-directory: vcpkg
+        shell: pwsh
+        run: |
+          # Scan embedded compiler-version strings (e.g. "14.29.30133")
+          # in a sample of the produced static libs. 14.29.x = VS2019
+          # (expected/correct); 14.3x-14.5x = VS2022 (wrong - means the
+          # overlay triplet's VCPKG_PLATFORM_TOOLSET pin did not take
+          # effect, likely because the v142 build tools component is
+          # missing on this runner).
+          $libDir = "installed\${{ inputs.triplet }}\lib"
+          $samples = @("grpc.lib", "gpr.lib", "absl_base.lib", "libprotobuf.lib") |
+            ForEach-Object { Join-Path $libDir $_ } |
+            Where-Object { Test-Path $_ }
+          if (-not $samples) {
+            Write-Output "::warning::No sample libs found under $libDir to verify."
+            exit 0
+          }
+          $allVersions = @()
+          foreach ($lib in $samples) {
+            $bytes = [System.IO.File]::ReadAllBytes($lib)
+            $text = [System.Text.Encoding]::ASCII.GetString($bytes)
+            $versions = [regex]::Matches($text, "1[0-9]\.[0-9]{2}\.[0-9]{5}") |
+              ForEach-Object { $_.Value } | Select-Object -Unique
+            Write-Output "$($lib): $($versions -join ', ')"
+            $allVersions += $versions
+          }
+          $allVersions = $allVersions | Select-Object -Unique
+          $badVersions = $allVersions | Where-Object { $_ -notmatch "^14\.29\." }
+          if ($badVersions) {
+            Write-Output "::error::Found non-VS2019 compiler version string(s): $($badVersions -join ', '). The v142 toolset pin did not take effect - check the 'List installed VS components' step output for whether 'Microsoft.VisualStudio.Component.VC.14.29.x86.x64' (or similar v142 component ID) is listed."
+            exit 1
+          }
+          Write-Output "OK: all sampled libs reference only VS2019 (14.29.x) compiler version strings."
 
       - name: Package artifact
         working-directory: vcpkg
