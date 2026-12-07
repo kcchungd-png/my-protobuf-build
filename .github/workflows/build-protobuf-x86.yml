@@ -46,6 +46,16 @@ jobs:
           Copy-Item -Recurse "installed\${{ inputs.triplet }}\lib" "out\lib" -ErrorAction SilentlyContinue
           Copy-Item -Recurse "installed\${{ inputs.triplet }}\debug\lib" "out\debug_lib" -ErrorAction SilentlyContinue
           Copy-Item -Recurse "installed\${{ inputs.triplet }}\include" "out\include" -ErrorAction SilentlyContinue
+
+
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\debug\bin" "out\debug_bin" -ErrorAction SilentlyContinue
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\debug\lib" "out\debug_lib" -ErrorAction SilentlyContinue
+
+
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\include" "out\include" -ErrorAction SilentlyContinue
+
+
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\tools" "out\tools" -ErrorAction SilentlyContinue
         shell: pwsh
 
       - name: Upload artifact
