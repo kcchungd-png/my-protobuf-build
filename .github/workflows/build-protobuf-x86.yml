@@ -1,4 +1,4 @@
-name: Build protobuf x86 static lib
+name: Build grpc x86 static lib
 
 on:
   workflow_dispatch:
@@ -6,9 +6,10 @@ on:
       triplet:
         description: 'vcpkg triplet to build'
         required: true
-        default: 'x86-windows-static'
+        default: 'x86-windows-static-md'
         type: choice
         options:
+          - x86-windows-static-md
           - x86-windows-static
           - x86-windows
 
@@ -28,9 +29,9 @@ jobs:
         run: .\bootstrap-vcpkg.bat
         shell: cmd
 
-      - name: Install protobuf
+      - name: Install grpc
         working-directory: vcpkg
-        run: .\vcpkg.exe install protobuf:${{ inputs.triplet }} --clean-after-build
+        run: .\vcpkg.exe install grpc:${{ inputs.triplet }} --clean-after-build
         shell: cmd
 
       - name: Show installed files
@@ -43,16 +44,11 @@ jobs:
         working-directory: vcpkg
         run: |
           mkdir out
-          Copy-Item -Recurse "installed\${{ inputs.triplet }}\bin" "out\bin" -ErrorAction SilentlyContinue
-          Copy-Item -Recurse "installed\${{ inputs.triplet }}\lib" "out\lib" -ErrorAction SilentlyContinueContinue
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\lib" "out\lib" -ErrorAction SilentlyContinue
 
-
-          Copy-Item -Recurse "installed\${{ inputs.triplet }}\debug\bin" "out\debug_bin" -ErrorAction SilentlyContinue
           Copy-Item -Recurse "installed\${{ inputs.triplet }}\debug\lib" "out\debug_lib" -ErrorAction SilentlyContinue
 
-
           Copy-Item -Recurse "installed\${{ inputs.triplet }}\include" "out\include" -ErrorAction SilentlyContinue
-
 
           Copy-Item -Recurse "installed\${{ inputs.triplet }}\tools" "out\tools" -ErrorAction SilentlyContinue
         shell: pwsh
@@ -60,6 +56,6 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: protobuf-${{ inputs.triplet }}
+          name: grpc-${{ inputs.triplet }}
           path: vcpkg/out
           retention-days: 14
