@@ -18,7 +18,7 @@ jobs:
   build:
     runs-on: windows-2022
     steps:
-      - name: List installed VS components
+      - name: List installed VS components (before)
         shell: pwsh
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -27,6 +27,64 @@ jobs:
           } else {
             Write-Output "vswhere.exe not found at expected path: $vswhere"
           }
+
+
+      - name: Install VS2019 v142 side-by-side toolset component
+        shell: pwsh
+        run: |
+          $installerDir = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+          $vsInstaller = Join-Path $installerDir "vs_installer.exe"
+          $vswhere = Join-Path $installerDir "vswhere.exe"
+          if (-not (Test-Path $vsInstaller)) {
+            Write-Output "::error::vs_installer.exe not found at $vsInstaller - cannot add the v142 component this way on this runner image."
+            exit 1
+          }
+          $vsInstallPath = (& $vswhere -latest -property installationPath)
+          if (-not $vsInstallPath) {
+            Write-Output "::error::vswhere could not find a VS install path."
+            exit 1
+          }
+          Write-Output "Modifying VS install at: $vsInstallPath"
+          $proc = Start-Process -FilePath $vsInstaller -ArgumentList @(
+            "modify",
+            "--installPath", "`"$vsInstallPath`"",
+            "--add", "Microsoft.VisualStudio.Component.VC.14.29.16.11.x86.x64",
+            "--quiet", "--norestart", "--wait"
+          ) -Wait -PassThru -NoNewWindow
+          Write-Output "vs_installer modify exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
+            Write-Output "::error::vs_installer modify failed (exit $($proc.ExitCode)). The component ID may be wrong or unavailable on this runner image - check https://aka.ms/vs/workloads for the current component ID and update this step."
+            exit 1
+          }
+
+      - name: List installed VS components (after)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          & $vswhere -all -products * -format json | Out-String | Write-Output
+
+      - name: Verify v142 (14.29.x) toolset directory exists
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsInstallPath = (& $vswhere -latest -property installationPath)
+          $msvcDir = Join-Path $vsInstallPath "VC\Tools\MSVC"
+          Write-Output "Looking for a 14.29.x subdirectory under: $msvcDir"
+          if (-not (Test-Path $msvcDir)) {
+            Write-Output "::error::$msvcDir does not exist at all."
+            exit 1
+          }
+          $found = Get-ChildItem $msvcDir -Directory | Where-Object { $_.Name -like "14.29.*" }
+          if (-not $found) {
+            Write-Output "::error::No 14.29.x subdirectory found under $msvcDir. Available versions: $((Get-ChildItem $msvcDir -Directory | Select-Object -ExpandProperty Name) -join ', '). The v142 side-by-side install did not produce a usable toolset - do not proceed to the 3-hour vcpkg build with this unresolved."
+            exit 1
+          }
+          Write-Output "OK: found $($found.Name)"
+
+
+
+          
+          
           
       - name: Checkout vcpkg
         uses: actions/checkout@v4
