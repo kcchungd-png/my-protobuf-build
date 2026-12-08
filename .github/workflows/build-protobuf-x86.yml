@@ -39,33 +39,37 @@ jobs:
             Write-Output "::error::vs_installer.exe not found at $vsInstaller - cannot add the v142 component this way on this runner image."
             exit 1
           }
-          $vsInstallPath = (& $vswhere -latest -property installationPath)
-          if (-not $vsInstallPath) {
-            Write-Output "::error::vswhere could not find a VS install path."
+          $vsInstance = (& $vswhere -latest -format json | ConvertFrom-Json) | Select-Object -First 1
+          if (-not $vsInstance) {
+            Write-Output "::error::vswhere could not find a VS instance."
             exit 1
           }
-          Write-Output "Modifying VS install at: $vsInstallPath"
-          $logPath = Join-Path $env:RUNNER_TEMP "vs_installer_modify.log"
+          $vsInstallPath = $vsInstance.installationPath
+          $productId = $vsInstance.productId
+          $channelId = $vsInstance.channelId
+          Write-Output "Modifying VS install at: $vsInstallPath (productId=$productId, channelId=$channelId)"
+          $stdoutPath = Join-Path $env:RUNNER_TEMP "vs_installer_modify.stdout.log"
+          $stderrPath = Join-Path $env:RUNNER_TEMP "vs_installer_modify.stderr.log"
           $argList = @(
             "modify",
             "--installPath", $vsInstallPath,
+            "--productId", $productId,
+            "--channelId", $channelId,
             "--add", "Microsoft.VisualStudio.Component.VC.14.29.16.11.x86.x64",
-            "--quiet", "--norestart", "--wait",
-            "--log", $logPath
+            "--quiet", "--norestart", "--wait"
           )
           Write-Output "Command line: $vsInstaller $($argList -join ' ')"
-          $proc = Start-Process -FilePath $vsInstaller -ArgumentList $argList -Wait -PassThru -NoNewWindow
+          $proc = Start-Process -FilePath $vsInstaller -ArgumentList $argList -Wait -PassThru -NoNewWindow `
+            -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
           Write-Output "vs_installer modify exit code: $($proc.ExitCode)"
-          if (Test-Path $logPath) {
-            Write-Output "----- vs_installer log ($logPath), last 200 lines -----"
-            Get-Content $logPath -Tail 200 | Write-Output
-            Write-Output "----- end of log -----"
-          } else {
-            Write-Output "No log file produced at $logPath"
-          }
-          
+          Write-Output "----- stdout -----"
+          if (Test-Path $stdoutPath) { Get-Content $stdoutPath | Write-Output } else { Write-Output "(no stdout file)" }
+          Write-Output "----- stderr -----"
+          if (Test-Path $stderrPath) { Get-Content $stderrPath | Write-Output } else { Write-Output "(no stderr file)" }
+          Write-Output "----- end -----"
+        
           if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
-            Write-Output "::error::vs_installer modify failed (exit $($proc.ExitCode)). See the log excerpt above for the real cause - exit 87 (ERROR_INVALID_PARAMETER) can mean a bad command-line argument OR an unrecognized/unavailable component ID; the log should disambiguate."
+            Write-Output "::error::vs_installer modify failed (exit $($proc.ExitCode)). See stdout/stderr above for the real cause."
             exit 1
           }
 
