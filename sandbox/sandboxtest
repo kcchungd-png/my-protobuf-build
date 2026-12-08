@@ -1,0 +1,36 @@
+# 1. 下載 VS2019 Build Tools 安裝檔
+Invoke-WebRequest -Uri "https://aka.ms/vs/16/release/vs_BuildTools.exe" -OutFile "$env:TEMP\vs_BuildTools.exe"
+
+# 2. 靜默安裝 VS2019 C++ Build Tools 與 Win10 SDK
+Start-Process -FilePath "$env:TEMP\vs_BuildTools.exe" -ArgumentList @(
+    "--quiet", "--wait", "--norestart",
+    "--add", "Microsoft.VisualStudio.Workload.VCTools",
+    "--add", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+    "--add", "Microsoft.VisualStudio.Component.Windows10SDK.19041",
+    "--includeRecommended"
+) -Wait
+
+
+
+winget install --id Git.Git -e --silent --accept-source-agreements --accept-package-agreements
+
+
+
+New-Item -ItemType Directory -Path "C:\dev" -Force
+Set-Location "C:\dev"
+
+# 下載 vcpkg 並初始化
+git clone https://github.com/microsoft/vcpkg.git
+Set-Location "C:\dev\vcpkg"
+.\bootstrap-vcpkg.bat
+
+
+$tripletContent = @"
+set(VCPKG_TARGET_ARCHITECTURE x86)
+set(VCPKG_CRT_LINKAGE dynamic)
+set(VCPKG_LIBRARY_LINKAGE static)
+"@
+Set-Content -Path "triplets\x86-windows-static-md.cmake" -Value $tripletContent -Encoding UTF8
+
+
+.\vcpkg.exe install grpc:x86-windows-static-md --clean-after-build
