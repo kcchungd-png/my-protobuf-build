@@ -35,43 +35,32 @@ jobs:
           $installerDir = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
           $vsInstaller = Join-Path $installerDir "vs_installer.exe"
           $vswhere = Join-Path $installerDir "vswhere.exe"
+
           if (-not (Test-Path $vsInstaller)) {
-            Write-Output "::error::vs_installer.exe not found at $vsInstaller - cannot add the v142 component this way on this runner image."
+            Write-Output "::error::vs_installer.exe not found at $vsInstaller"
             exit 1
           }
-          $vsInstance = (& $vswhere -latest -format json | ConvertFrom-Json) | Select-Object -First 1
-          if (-not $vsInstance) {
-            Write-Output "::error::vswhere could not find a VS instance."
+
+          $vsInstallPath = (& $vswhere -latest -property installationPath)
+          if (-not $vsInstallPath) {
+            Write-Output "::error::vswhere could not find a VS install path."
             exit 1
           }
-          $vsInstallPath = $vsInstance.installationPath
-          $productId = $vsInstance.productId
-          $channelId = $vsInstance.channelId
-          Write-Output "Modifying VS install at: $vsInstallPath (productId=$productId, channelId=$channelId)"
-          $stdoutPath = Join-Path $env:RUNNER_TEMP "vs_installer_modify.stdout.log"
-          $stderrPath = Join-Path $env:RUNNER_TEMP "vs_installer_modify.stderr.log"
-          $argList = @(
+
+          Write-Output "Modifying VS install at: $vsInstallPath"
+          $proc = Start-Process -FilePath $vsInstaller -ArgumentList @(
             "modify",
-            "--installPath", $vsInstallPath,
-            "--productId", $productId,
-            "--channelId", $channelId,
-            "--add", "Microsoft.VisualStudio.Component.VC.14.29.16.11.x86.x64",
-            "--quiet", "--norestart", "--wait"
-          )
-          Write-Output "Command line: $vsInstaller $($argList -join ' ')"
-          $proc = Start-Process -FilePath $vsInstaller -ArgumentList $argList -Wait -PassThru -NoNewWindow `
-            -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+            "--installPath", "`"$vsInstallPath`"",
+            "--add", "Microsoft.VisualStudio.ComponentGroup.VC.Tools.142.x86.x64",
+            "--passive", "--norestart", "--wait"
+          ) -Wait -PassThru -NoNewWindow
+
           Write-Output "vs_installer modify exit code: $($proc.ExitCode)"
-          Write-Output "----- stdout -----"
-          if (Test-Path $stdoutPath) { Get-Content $stdoutPath | Write-Output } else { Write-Output "(no stdout file)" }
-          Write-Output "----- stderr -----"
-          if (Test-Path $stderrPath) { Get-Content $stderrPath | Write-Output } else { Write-Output "(no stderr file)" }
-          Write-Output "----- end -----"
-        
           if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
-            Write-Output "::error::vs_installer modify failed (exit $($proc.ExitCode)). See stdout/stderr above for the real cause."
+            Write-Output "::error::vs_installer modify failed (exit $($proc.ExitCode))."
             exit 1
           }
+     
 
       - name: List installed VS components (after)
         shell: pwsh
