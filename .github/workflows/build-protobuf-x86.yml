@@ -45,15 +45,27 @@ jobs:
             exit 1
           }
           Write-Output "Modifying VS install at: $vsInstallPath"
-          $proc = Start-Process -FilePath $vsInstaller -ArgumentList @(
+          $logPath = Join-Path $env:RUNNER_TEMP "vs_installer_modify.log"
+          $argList = @(
             "modify",
             "--installPath", $vsInstallPath,
             "--add", "Microsoft.VisualStudio.Component.VC.14.29.16.11.x86.x64",
-            "--quiet", "--norestart", "--wait"
-          ) -Wait -PassThru -NoNewWindow
+            "--quiet", "--norestart", "--wait",
+            "--log", $logPath
+          )
+          Write-Output "Command line: $vsInstaller $($argList -join ' ')"
+          $proc = Start-Process -FilePath $vsInstaller -ArgumentList $argList -Wait -PassThru -NoNewWindow
           Write-Output "vs_installer modify exit code: $($proc.ExitCode)"
+          if (Test-Path $logPath) {
+            Write-Output "----- vs_installer log ($logPath), last 200 lines -----"
+            Get-Content $logPath -Tail 200 | Write-Output
+            Write-Output "----- end of log -----"
+          } else {
+            Write-Output "No log file produced at $logPath"
+          }
+          
           if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
-            Write-Output "::error::vs_installer modify failed (exit $($proc.ExitCode)). The component ID may be wrong or unavailable on this runner image - check https://aka.ms/vs/workloads for the current component ID and update this step."
+            Write-Output "::error::vs_installer modify failed (exit $($proc.ExitCode)). See the log excerpt above for the real cause - exit 87 (ERROR_INVALID_PARAMETER) can mean a bad command-line argument OR an unrecognized/unavailable component ID; the log should disambiguate."
             exit 1
           }
 
