@@ -30,36 +30,12 @@ jobs:
 
 
       - name: Install VS2019 v142 side-by-side toolset component
-        shell: pwsh
+        shell: cmd
         run: |
-          $installerDir = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
-          $vsInstaller = Join-Path $installerDir "vs_installer.exe"
-          $vswhere = Join-Path $installerDir "vswhere.exe"
-
-          if (-not (Test-Path $vsInstaller)) {
-            Write-Output "::error::vs_installer.exe not found at $vsInstaller"
-            exit 1
-          }
-
-          $vsInstallPath = (& $vswhere -latest -property installationPath)
-          if (-not $vsInstallPath) {
-            Write-Output "::error::vswhere could not find a VS install path."
-            exit 1
-          }
-
-          Write-Output "Modifying VS install at: $vsInstallPath"
-          $proc = Start-Process -FilePath $vsInstaller -ArgumentList @(
-            "modify",
-            "--installPath", "`"$vsInstallPath`"",
-            "--add", "Microsoft.VisualStudio.ComponentGroup.VC.Tools.142.x86.x64",
-            "--passive", "--norestart", "--wait"
-          ) -Wait -PassThru -NoNewWindow
-
-          Write-Output "vs_installer modify exit code: $($proc.ExitCode)"
-          if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
-            Write-Output "::error::vs_installer modify failed (exit $($proc.ExitCode))."
-            exit 1
-          }
+           "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vs_installer.exe" modify --installPath  "C:\Program Files\Microsoft Visual Studio\2022\Enterprise" --add Microsoft.VisualStudio.Component.VC.14.29.16.11.x86.x64 --quiet --norestart
+          if %ERRORLEVEL% equ 0 exit 0
+          if %ERRORLEVEL% equ 3010 exit 0
+          exit %ERRORLEVEL%
      
 
       - name: List installed VS components (after)
