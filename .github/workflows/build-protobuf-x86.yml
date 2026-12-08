@@ -47,7 +47,7 @@ jobs:
           Write-Output "Modifying VS install at: $vsInstallPath"
           $proc = Start-Process -FilePath $vsInstaller -ArgumentList @(
             "modify",
-            "--installPath", "`"$vsInstallPath`"",
+            "--installPath", $vsInstallPath,
             "--add", "Microsoft.VisualStudio.Component.VC.14.29.16.11.x86.x64",
             "--quiet", "--norestart", "--wait"
           ) -Wait -PassThru -NoNewWindow
