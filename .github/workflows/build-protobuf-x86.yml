@@ -1,4 +1,4 @@
-name: Build grpc x86 static lib
+name: Build grpc x86 static lib (Release Only)
 
 on:
   workflow_dispatch:
@@ -14,134 +14,91 @@ on:
           - x86-windows
 
 
+
 jobs:
   build:
     runs-on: windows-2022
     steps:
-      - name: List installed VS components (before)
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          if (Test-Path $vswhere) {
-            & $vswhere -all -products * -format json | Out-String | Write-Output
-          } else {
-            Write-Output "vswhere.exe not found at expected path: $vswhere"
-          }
-
-
       - name: Install VS2019 v142 side-by-side toolset component
         shell: cmd
         run: |
-          "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vs_installer.exe" modify --installPath  "C:\Program Files\Microsoft Visual Studio\2022\Enterprise" --add Microsoft.VisualStudio.Component.VC.14.29.16.11.x86.x64 --quiet --norestart
+          "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vs_installer.exe" modify --installPath "C:\Program Files\Microsoft Visual Studio\2022\Enterprise" --add Microsoft.VisualStudio.Component.VC.14.29.16.11.x86.x64 --quiet --norestart
           if %ERRORLEVEL% equ 0 exit 0
           if %ERRORLEVEL% equ 3010 exit 0
           exit %ERRORLEVEL%
-     
-
-      - name: List installed VS components (after)
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          & $vswhere -all -products * -format json | Out-String | Write-Output
-
-      - name: Verify v142 (14.29.x) toolset directory exists
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsInstallPath = (& $vswhere -latest -property installationPath)
-          $msvcDir = Join-Path $vsInstallPath "VC\Tools\MSVC"
-          Write-Output "Looking for a 14.29.x subdirectory under: $msvcDir"
-          if (-not (Test-Path $msvcDir)) {
-            Write-Output "::error::$msvcDir does not exist at all."
-            exit 1
-          }
-          $found = Get-ChildItem $msvcDir -Directory | Where-Object { $_.Name -like "14.29.*" }
-          if (-not $found) {
-            Write-Output "::error::No 14.29.x subdirectory found under $msvcDir. Available versions: $((Get-ChildItem $msvcDir -Directory | Select-Object -ExpandProperty Name) -join ', '). The v142 side-by-side install did not produce a usable toolset - do not proceed to the 3-hour vcpkg build with this unresolved."
-            exit 1
-          }
-          Write-Output "OK: found $($found.Name)"
 
 
+      # 強制切換為 VS2019 (14.29) x86 環境
+      - name: Setup MSVC v142 (14.29) environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+          toolset: '14.29'
 
-          
-          
-          
+
       - name: Checkout vcpkg
         uses: actions/checkout@v4
         with:
           repository: microsoft/vcpkg
           path: vcpkg
 
-      - name: Checkout this repo (for overlay triplets)
-        uses: actions/checkout@v4
-        with:
-          path: self
 
       - name: Bootstrap vcpkg
         working-directory: vcpkg
         run: .\bootstrap-vcpkg.bat
         shell: cmd
 
+
+      # 動態建立對應的 v142 Triplet 設定檔（並指定只編譯 Release）
+      - name: Create v142 Release-Only Triplet
+        working-directory: vcpkg
+        shell: pwsh
+        run: |
+          $tripletName = "${{ inputs.triplet }}"
+          $crt = if ($tripletName -like "*static-md*") { "dynamic" } elseif ($tripletName -like "*static*") { "static" } else { "dynamic" }
+          $lib = if ($tripletName -like "*static*") { "static" } else { "dynamic" }
+
+          $content = @"
+          set(VCPKG_TARGET_ARCHITECTURE x86)
+          set(VCPKG_CRT_LINKAGE $crt)
+          set(VCPKG_LIBRARY_LINKAGE $lib)
+          set(VCPKG_PLATFORM_TOOLSET "v142")
+          set(VCPKG_PLATFORM_TOOLSET_VERSION "14.29")
+          set(VCPKG_BUILD_TYPE release)
+          "@
+
+
+          Set-Content -Path "triplets\community\${tripletName}.cmake" -Value $content -Encoding UTF8
+
+      # 快取設定
       - name: Restore vcpkg binary cache
         uses: actions/cache@v4
         with:
           path: vcpkg_cache
-          key: vcpkg-grpc-${{ inputs.triplet }}-${{ hashFiles('self/triplets/**') }}
+          key: vcpkg-grpc-v142-rel-${{ inputs.triplet }}-${{ github.run_id }}
           restore-keys: |
-            vcpkg-grpc-${{ inputs.triplet }}-          
+            vcpkg-grpc-v142-rel-${{ inputs.triplet }}-
 
-      - name: Install grpc
+
+
+      - name: Install grpc (Release Only)
         working-directory: vcpkg
         env:
           VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}\\vcpkg_cache,readwrite"
-        run: .\vcpkg.exe install grpc:${{ inputs.triplet }} --overlay-triplets=..\self\triplets --clean-after-build
+        run: .\vcpkg.exe install grpc:${{ inputs.triplet }} --clean-after-build
         shell: cmd
-
-      - name: Show installed files
-        working-directory: vcpkg
-        run: |
-          Get-ChildItem -Recurse "installed\${{ inputs.triplet }}" | Select-Object FullName
-        shell: pwsh
-
-      - name: Package artifact
-        working-directory: vcpkg
-        run: |
-          mkdir out
-          Copy-Item -Recurse "installed\${{ inputs.triplet }}\lib" "out\lib" -ErrorAction SilentlyContinue
-
-          Copy-Item -Recurse "installed\${{ inputs.triplet }}\debug\lib" "out\debug_lib" -ErrorAction SilentlyContinue
-
-          Copy-Item -Recurse "installed\${{ inputs.triplet }}\include" "out\include" -ErrorAction SilentlyContinue
-
-          Copy-Item -Recurse "installed\${{ inputs.triplet }}\tools" "out\tools" -ErrorAction SilentlyContinue
-        shell: pwsh
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: grpc-${{ inputs.triplet }}
-          path: vcpkg/out
-          retention-days: 14
-
 
       - name: Verify built libs target the v142 (VS2019) toolset
         working-directory: vcpkg
         shell: pwsh
         run: |
-          # Scan embedded compiler-version strings (e.g. "14.29.30133")
-          # in a sample of the produced static libs. 14.29.x = VS2019
-          # (expected/correct); 14.3x-14.5x = VS2022 (wrong - means the
-          # overlay triplet's VCPKG_PLATFORM_TOOLSET pin did not take
-          # effect, likely because the v142 build tools component is
-          # missing on this runner).
           $libDir = "installed\${{ inputs.triplet }}\lib"
-          $samples = @("gpr.lib", "absl_base.lib", "address_sorting.lib", "cares.lib", "libprotobuf.lib") |
+          $samples = @("grpc++.lib", "grpc.lib", "gpr.lib", "libprotobuf.lib") |
             ForEach-Object { Join-Path $libDir $_ } |
             Where-Object { Test-Path $_ }
           if (-not $samples) {
-            Write-Output "::warning::No sample libs found under $libDir to verify."
-            exit 0
+            Write-Output "::error::No sample libs found under $libDir to verify."
+            exit 1
           }
           $allVersions = @()
           foreach ($lib in $samples) {
@@ -153,8 +110,24 @@ jobs:
           $allVersions = $allVersions | Select-Object -Unique
           $badVersions = $allVersions | Where-Object { $_ -notmatch "^14\.29\." }
           if ($badVersions) {
-            Write-Output "::error::Found non-VS2019 compiler version string(s): $($badVersions -join ', '). The v142 toolset pin did not take effect - check the 'List installed VS components' step output for whether 'Microsoft.VisualStudio.Component.VC.14.29.x86.x64' (or similar v142 component ID) is listed. The artifact uploaded above was already built with the WRONG toolset in this case - don't use it; fix the pin and re-run."
+            Write-Output "::error::Found non-VS2019 compiler version string(s): $($badVersions -join ', '). Toolset pin failed!"
             exit 1
           }
-          Write-Output "OK: all sampled libs reference only VS2019 (14.29.x) compiler version strings."
+          Write-Output "SUCCESS: All sampled libs (grpc++, grpc, protobuf) reference strictly VS2019 (14.29.x)!"
 
+
+      - name: Package artifact
+        working-directory: vcpkg
+        run: |
+          mkdir out
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\lib" "out\lib" -ErrorAction SilentlyContinue
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\include" "out\include" -ErrorAction SilentlyContinue
+          Copy-Item -Recurse "installed\${{ inputs.triplet }}\tools" "out\tools" -ErrorAction SilentlyContinue
+        shell: pwsh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: grpc-${{ inputs.triplet }}-release
+          path: vcpkg/out
+          retention-days: 14
